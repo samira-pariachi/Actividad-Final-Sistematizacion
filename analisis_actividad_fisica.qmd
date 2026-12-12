@@ -1,0 +1,481 @@
+---
+title: "Actividad final: actividad física, calidad del sueño y glucosa en ayunas"
+author: "Samira Pariachi Nieto"
+date: today
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+## 1. Paquetes y datos
+
+```{r}
+library(tidyverse)
+library(gtsummary)
+
+datos <- read.csv("data/datos_salud_actividad_fisica.csv")
+```
+
+## 2\`\`\`library(gtsummary). Descripción del conjunto de datos
+
+La base contiene datos de 90 participantes de entre 20 y 55 años, con 7 variables. Son datos simulados con fines docentes (diseño observacional transversal), con 30 participantes por cada nivel de actividad física.
+
+| Variable | Tipo | Descripción | Categorías / unidad |
+|------------------|------------------|------------------|------------------|
+| id | Identificador | Código único del participante | P001–P090 |
+| edad_anios | Cuantitativa discreta | Edad en años cumplidos | 20–55 años |
+| sexo | Cualitativa nominal | Sexo registrado | Femenino / Masculino |
+| actividad_fisica | Cualitativa ordinal | Nivel habitual de actividad física | Baja / Moderada / Alta |
+| calidad_sueno | Cualitativa ordinal | Calidad de sueño autoinformada | Regular / Buena |
+| circunferencia_abdominal_cm | Cuantitativa continua | Circunferencia abdominal | cm |
+| glucosa_ayunas_mg_dl | Cuantitativa continua | Glucosa en ayunas | mg/dL |
+
+```{r}
+dim(datos)
+glimpse(datos)
+colSums(is.na(datos))
+```
+
+```{r}
+datos <- datos |>
+  mutate(
+    sexo = factor(sexo),
+    actividad_fisica = factor(actividad_fisica, levels = c("Baja", "Moderada", "Alta")),
+    calidad_sueno = factor(calidad_sueno, levels = c("Regular", "Buena"))
+  )
+str(datos)
+```
+
+## 3. Preguntas de investigación e hipótesis
+
+El nivel de significancia fijado para todas las pruebas es **α = 0.05**.
+
+**Pregunta a: ¿Existe asociación entre el nivel de actividad física y la calidad del sueño?**
+
+- H₀: el nivel de actividad física y la calidad del sueño son independientes (no existe asociación).
+- H₁: el nivel de actividad física y la calidad del sueño están asociados.
+
+**Pregunta b: ¿Existen diferencias en los niveles de glucosa según el nivel de actividad física?**
+
+- H₀: la glucosa en ayunas promedio es igual en los tres niveles de actividad física (μ Baja = μ Moderada = μ Alta).
+- H₁: al menos un nivel de actividad física tiene una glucosa en ayunas promedio distinta de los demás.
+
+**Pregunta c: ¿La circunferencia abdominal permite predecir los niveles de glucosa en ayunas?**
+
+- H₀: la circunferencia abdominal no predice la glucosa en ayunas (β₁ = 0).
+- H₁: la circunferencia abdominal predice la glucosa en ayunas (β₁ ≠ 0).
+
+## 4. Selección y justificación de los métodos estadísticos
+
+| Pregunta | Variables | Método | Justificación | Supuestos a evaluar |
+|---------------|---------------|---------------|---------------|---------------|
+| a | Actividad física (cualitativa ordinal) y calidad del sueño (cualitativa ordinal) | Prueba de chi-cuadrado de independencia | Permite evaluar la asociación entre dos variables categóricas a partir de una tabla de contingencia | Observaciones independientes y frecuencias esperadas ≥ 5 en las celdas |
+| b | Glucosa (cuantitativa continua) y actividad física (3 grupos independientes) | ANOVA de un factor | Compara las medias de una variable cuantitativa entre tres o más grupos independientes. Si no se cumplen los supuestos, se usa Kruskal-Wallis | Normalidad dentro de cada grupo y homogeneidad de varianzas |
+| c | Glucosa y circunferencia abdominal (ambas cuantitativas continuas) | Regresión lineal simple | Estima y cuantifica cuánto cambia la glucosa por cada unidad de circunferencia abdominal, y permite predecir | Linealidad, normalidad de los residuos, homocedasticidad e independencia |
+
+## 5. Análisis exploratorio de los datos
+
+### 5.1 Tabla descriptiva general
+
+```{r}
+datos |>
+  select(edad_anios, sexo, actividad_fisica, calidad_sueno,
+         circunferencia_abdominal_cm, glucosa_ayunas_mg_dl) |>
+  tbl_summary(
+    label = list(
+      edad_anios ~ "Edad (años)",
+      sexo ~ "Sexo",
+      actividad_fisica ~ "Actividad física",
+      calidad_sueno ~ "Calidad del sueño",
+      circunferencia_abdominal_cm ~ "Circunferencia abdominal (cm)",
+      glucosa_ayunas_mg_dl ~ "Glucosa en ayunas (mg/dL)"
+    ),
+    statistic = list(all_continuous() ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n} ({p}%)"),
+    digits = all_continuous() ~ 1
+  ) |>
+  bold_labels()
+```
+
+Las variables numéricas se resumen como media (desviación estándar) y las categóricas como frecuencia (porcentaje).
+
+### 5.2 Tabla descriptiva según nivel de actividad física
+
+```{r}
+datos |>
+  select(actividad_fisica, edad_anios, sexo, calidad_sueno,
+         circunferencia_abdominal_cm, glucosa_ayunas_mg_dl) |>
+  tbl_summary(
+    by = actividad_fisica,
+    label = list(
+      edad_anios ~ "Edad (años)",
+      sexo ~ "Sexo",
+      calidad_sueno ~ "Calidad del sueño",
+      circunferencia_abdominal_cm ~ "Circunferencia abdominal (cm)",
+      glucosa_ayunas_mg_dl ~ "Glucosa en ayunas (mg/dL)"
+    ),
+    statistic = list(all_continuous() ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n} ({p}%)"),
+    digits = all_continuous() ~ 1
+  ) |>
+  bold_labels()
+```
+
+### 5.3 Gráficos exploratorios
+
+```{r}
+#| fig-cap: "Distribución de la glucosa en ayunas"
+ggplot(datos, aes(x = glucosa_ayunas_mg_dl)) +
+  geom_histogram(bins = 12, fill = "steelblue", color = "white") +
+  labs(x = "Glucosa en ayunas (mg/dL)", y = "Frecuencia") +
+  theme_minimal()
+```
+
+```{r}
+#| fig-cap: "Glucosa en ayunas según nivel de actividad física"
+ggplot(datos, aes(x = actividad_fisica, y = glucosa_ayunas_mg_dl, fill = actividad_fisica)) +
+  geom_boxplot(show.legend = FALSE) +
+  labs(x = "Nivel de actividad física", y = "Glucosa en ayunas (mg/dL)") +
+  theme_minimal()
+```
+
+```{r}
+#| fig-cap: "Calidad del sueño según nivel de actividad física"
+ggplot(datos, aes(x = actividad_fisica, fill = calidad_sueno)) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "Nivel de actividad física", y = "Porcentaje", fill = "Calidad del sueño") +
+  theme_minimal()
+```
+
+```{r}
+#| fig-cap: "Relación entre circunferencia abdominal y glucosa en ayunas"
+ggplot(datos, aes(x = circunferencia_abdominal_cm, y = glucosa_ayunas_mg_dl)) +
+  geom_point(color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE, color = "firebrick") +
+  labs(x = "Circunferencia abdominal (cm)", y = "Glucosa en ayunas (mg/dL)") +
+  theme_minimal()
+```
+
+### 5.4 Descripción de los resultados exploratorios
+
+## La muestra estuvo conformada por `r nrow(datos)` participantes, con una edad promedio de `r round(mean(datos$edad_anios), 1)` años (DE = `r round(sd(datos$edad_anios), 1)`). La glucosa en ayunas promedio fue de `r round(mean(datos$glucosa_ayunas_mg_dl), 1)` mg/dL (DE = `r round(sd(datos$glucosa_ayunas_mg_dl), 1)`) y la circunferencia abdominal promedio fue de `r round(mean(datos$circunferencia_abdominal_cm), 1)` cm (DE = `r round(sd(datos$circunferencia_abdominal_cm), 1)`). El `r round(mean(datos$calidad_sueno == "Buena") * 100, 1)`% de los participantes refirió una buena calidad del sueño.
+
+## 6. Pregunta a: actividad física y calidad del sueño
+
+**Método:** prueba de chi-cuadrado de independencia (H₀: las variables son independientes; H₁: están asociadas).
+
+### 6.1 Tabla de contingencia
+
+```{r}
+tabla_ct <- table(datos$actividad_fisica, datos$calidad_sueno)
+tabla_ct
+pct <- round(prop.table(tabla_ct, margin = 1) * 100, 1)
+pct
+```
+
+```{r}
+datos |>
+  select(actividad_fisica, calidad_sueno) |>
+  tbl_cross(
+    row = actividad_fisica,
+    col = calidad_sueno,
+    percent = "row",
+    label = list(actividad_fisica ~ "Actividad física",
+                 calidad_sueno ~ "Calidad del sueño")
+  ) |>
+  add_p()
+```
+
+### 6.2 Evaluación de supuestos
+
+Los supuestos son: observaciones independientes (cada participante aparece una sola vez en la base) y frecuencias esperadas mayores o iguales a 5 en todas las celdas.
+
+```{r}
+chi <- chisq.test(tabla_ct)
+round(chi$expected, 2)
+all(chi$expected >= 5)
+```
+
+Si el resultado de `all(...)` es `TRUE`, se cumple el supuesto y la prueba de chi-cuadrado es válida.
+
+### 6.3 Prueba de hipótesis
+
+```{r}
+chi
+n <- sum(tabla_ct)
+V <- sqrt(unname(chi$statistic) / (n * (min(dim(tabla_ct)) - 1)))
+round(V, 3)
+round(chi$stdres, 2)
+```
+
+La V de Cramér mide el tamaño del efecto (0.1 pequeño, 0.3 moderado, 0.5 grande). Los residuos estandarizados mayores a 2 o menores a -2 indican las celdas que más contribuyen a la asociación.
+
+### 6.4 Interpretación
+```{r}
+#| results: asis
+#| echo: false
+sig <- chi$p.value < 0.05
+p_txt <- ifelse(chi$p.value < 0.001, "p < 0.001", paste0("p = ", round(chi$p.value, 3)))
+efecto <- ifelse(V < 0.1, "muy pequeño", ifelse(V < 0.3, "pequeño", ifelse(V < 0.5, "moderado", "grande")))
+
+cat(paste0(
+  "La proporción de participantes con calidad de sueño regular fue de ",
+  pct["Baja", "Regular"], "% en el nivel de actividad física baja, ",
+  pct["Moderada", "Regular"], "% en el moderado y ",
+  pct["Alta", "Regular"], "% en el alto. ",
+  "La prueba de chi-cuadrado dio χ² = ", round(chi$statistic, 2),
+  " (gl = ", chi$parameter, "; ", p_txt, "), con una V de Cramér de ", round(V, 2),
+  " (tamaño del efecto ", efecto, "). ",
+  ifelse(sig,
+    "Como p es menor que 0.05, se rechaza la hipótesis nula: existe una asociación estadísticamente significativa entre el nivel de actividad física y la calidad del sueño. Desde el punto de vista biológico, esto es coherente con que la actividad física regular favorece la regulación del ritmo circadiano y reduce el estrés y la ansiedad, lo que puede mejorar la calidad del sueño. Sin embargo, al tratarse de un estudio transversal con datos simulados, no se puede establecer una relación causal.",
+    "Como p es mayor o igual que 0.05, no se rechaza la hipótesis nula: no hay evidencia suficiente de asociación entre el nivel de actividad física y la calidad del sueño en esta muestra. Esto no demuestra que no exista relación, solo que estos datos no la detectan, y debe considerarse el tamaño de la muestra y el diseño transversal con datos simulados.")
+))
+```
+```{r}
+datos |>
+  group_by(actividad_fisica) |>
+  summarise(
+    n = n(),
+    media = round(mean(glucosa_ayunas_mg_dl), 1),
+    de = round(sd(glucosa_ayunas_mg_dl), 1),
+    mediana = round(median(glucosa_ayunas_mg_dl), 1),
+    minimo = min(glucosa_ayunas_mg_dl),
+    maximo = max(glucosa_ayunas_mg_dl)
+  )
+```
+
+### 7.2 Evaluación de supuestos
+
+Los supuestos son: observaciones independientes, normalidad de los residuos (o de cada grupo) y homogeneidad de varianzas entre grupos.
+
+```{r}
+modelo_anova <- aov(glucosa_ayunas_mg_dl ~ actividad_fisica, data = datos)
+
+# Normalidad de los residuos (Shapiro-Wilk)
+shapiro_res <- shapiro.test(residuals(modelo_anova))
+shapiro_res
+
+# Normalidad dentro de cada grupo
+datos |>
+  group_by(actividad_fisica) |>
+  summarise(p_shapiro = round(shapiro.test(glucosa_ayunas_mg_dl)$p.value, 3))
+
+# Homogeneidad de varianzas (Bartlett)
+bart <- bartlett.test(glucosa_ayunas_mg_dl ~ actividad_fisica, data = datos)
+bart
+```
+
+```{r}
+#| fig-cap: "Gráficos Q-Q de la glucosa por nivel de actividad física"
+ggplot(datos, aes(sample = glucosa_ayunas_mg_dl)) +
+  stat_qq() +
+  stat_qq_line(color = "firebrick") +
+  facet_wrap(~ actividad_fisica) +
+  labs(x = "Cuantiles teóricos", y = "Cuantiles de la muestra") +
+  theme_minimal()
+```
+
+Un valor de p mayor o igual a 0.05 en Shapiro-Wilk y en Bartlett indica que se cumplen la normalidad y la homogeneidad de varianzas. En el gráfico Q-Q, los puntos deben seguir la línea roja.
+
+### 7.3 Prueba de hipótesis
+
+```{r}
+tabla_aov <- summary(modelo_anova)[[1]]
+tabla_aov
+
+eta2 <- tabla_aov$`Sum Sq`[1] / sum(tabla_aov$`Sum Sq`)
+round(eta2, 3)
+
+# Comparaciones múltiples (Tukey)
+TukeyHSD(modelo_anova)
+
+# Prueba alternativa no paramétrica
+kw <- kruskal.test(glucosa_ayunas_mg_dl ~ actividad_fisica, data = datos)
+kw
+```
+
+El eta cuadrado (η²) mide el tamaño del efecto (0.01 pequeño, 0.06 moderado, 0.14 grande). La prueba de Tukey indica entre qué pares de grupos hay diferencias, y solo se interpreta si el ANOVA es significativo. Kruskal-Wallis se incluye como comprobación.
+
+### 7.4 Interpretación
+
+```{r}
+#| results: asis
+#| echo: false
+p_anova <- tabla_aov$`Pr(>F)`[1]
+f_val <- tabla_aov$`F value`[1]
+sig <- p_anova < 0.05
+p_txt <- function(p) ifelse(p < 0.001, "p < 0.001", paste0("p = ", round(p, 3)))
+supuestos_ok <- shapiro_res$p.value >= 0.05 && bart$p.value >= 0.05
+medias <- round(tapply(datos$glucosa_ayunas_mg_dl, datos$actividad_fisica, mean), 1)
+
+cat(paste0(
+  "La glucosa en ayunas promedio fue de ", medias["Baja"], " mg/dL en el nivel de actividad física baja, ",
+  medias["Moderada"], " mg/dL en el moderado y ", medias["Alta"], " mg/dL en el alto. ",
+  "En cuanto a los supuestos, la normalidad de los residuos (Shapiro-Wilk, ", p_txt(shapiro_res$p.value),
+  ") y la homogeneidad de varianzas (Bartlett, ", p_txt(bart$p.value), ") ",
+  ifelse(supuestos_ok,
+    "se cumplieron, por lo que el ANOVA es adecuado. ",
+    paste0("no se cumplieron del todo, por lo que se recomienda basar la decisión en la prueba de Kruskal-Wallis (", p_txt(kw$p.value), "). ")),
+  "El ANOVA dio F(", tabla_aov$Df[1], ", ", tabla_aov$Df[2], ") = ", round(f_val, 2),
+  ", ", p_txt(p_anova), ", con un tamaño del efecto η² = ", round(eta2, 3), ". ",
+  ifelse(sig,
+    "Como p es menor que 0.05, se rechaza la hipótesis nula: existen diferencias estadísticamente significativas en la glucosa en ayunas según el nivel de actividad física, y las comparaciones de Tukey indican entre qué grupos se encuentran. Desde el punto de vista biológico, la actividad física mejora la sensibilidad a la insulina y la captación muscular de glucosa, por lo que se esperaría una menor glucosa en los niveles de mayor actividad; sin embargo, al ser un estudio transversal con datos simulados, no se puede establecer causalidad.",
+    "Como p es mayor o igual que 0.05, no se rechaza la hipótesis nula: aunque las medias difieren numéricamente entre grupos, esa diferencia no es estadísticamente significativa y los datos no aportan evidencia suficiente de diferencias en la glucosa según el nivel de actividad física. Esto no demuestra que no exista efecto: podría deberse al tamaño de la muestra (30 por grupo), y debe considerarse que el diseño es transversal y los datos son simulados. Biológicamente, la actividad física sí se relaciona con la sensibilidad a la insulina, por lo que sería recomendable evaluar el efecto con una muestra mayor.")
+))
+```
+
+## 8. Pregunta c: circunferencia abdominal y glucosa en ayunas
+
+**Método:** regresión lineal simple, con la glucosa en ayunas como variable dependiente y la circunferencia abdominal como variable independiente (H₀: β₁ = 0; H₁: β₁ ≠ 0).
+
+### 8.1 Ajuste del modelo
+
+```{r}
+modelo_lm <- lm(glucosa_ayunas_mg_dl ~ circunferencia_abdominal_cm, data = datos)
+summary(modelo_lm)
+confint(modelo_lm)
+```
+
+```{r}
+tbl_regression(
+  modelo_lm,
+  label = list(circunferencia_abdominal_cm ~ "Circunferencia abdominal (cm)")
+) |>
+  bold_p()
+```
+
+```{r}
+cor.test(datos$circunferencia_abdominal_cm, datos$glucosa_ayunas_mg_dl)
+```
+
+### 8.2 Evaluación de supuestos
+
+Los supuestos son: linealidad, independencia de las observaciones, normalidad de los residuos y homocedasticidad (varianza constante de los residuos).
+
+```{r}
+#| fig-cap: "Gráficos de diagnóstico del modelo de regresión lineal"
+par(mfrow = c(2, 2))
+plot(modelo_lm)
+par(mfrow = c(1, 1))
+```
+
+```{r}
+# Normalidad de los residuos (Shapiro-Wilk)
+shapiro_lm <- shapiro.test(residuals(modelo_lm))
+shapiro_lm
+
+# Homocedasticidad (prueba de Breusch-Pagan, versión de Koenker)
+aux <- lm(residuals(modelo_lm)^2 ~ datos$circunferencia_abdominal_cm)
+bp_stat <- nrow(datos) * summary(aux)$r.squared
+bp_p <- pchisq(bp_stat, df = 1, lower.tail = FALSE)
+round(c(estadistico = bp_stat, p_valor = bp_p), 3)
+
+# Observaciones influyentes (distancia de Cook)
+round(max(cooks.distance(modelo_lm)), 3)
+```
+
+Cómo leerlo: - **Residuos vs. valores ajustados** (gráfico 1): los puntos deben estar dispersos al azar alrededor de cero, sin forma de curva ni de embudo (linealidad y homocedasticidad). - **Q-Q de los residuos** (gráfico 2): los puntos deben seguir la línea (normalidad). - **Shapiro-Wilk y Breusch-Pagan**: p ≥ 0.05 indica que se cumplen la normalidad y la homocedasticidad. - **Distancia de Cook**: valores menores a 1 indican que no hay observaciones muy influyentes. - **Independencia:** se cumple por el diseño, porque cada participante aparece una sola vez en la base.
+
+### 8.3 Predicciones del modelo
+
+```{r}
+nuevos <- data.frame(circunferencia_abdominal_cm = c(80, 90, 100))
+cbind(nuevos, round(predict(modelo_lm, newdata = nuevos, interval = "confidence"), 1))
+```
+
+### 8.4 Interpretación
+
+```{r}
+#| results: asis
+#| echo: false
+p_txt <- function(p) ifelse(p < 0.001, "p < 0.001", paste0("p = ", round(p, 3)))
+coef_lm <- summary(modelo_lm)$coefficients
+beta <- coef_lm[2, 1]
+p_beta <- coef_lm[2, 4]
+ic <- confint(modelo_lm)[2, ]
+r2 <- summary(modelo_lm)$r.squared
+r_p <- cor(datos$circunferencia_abdominal_cm, datos$glucosa_ayunas_mg_dl)
+sig <- p_beta < 0.05
+supuestos_ok <- shapiro_lm$p.value >= 0.05 && bp_p >= 0.05
+
+cat(paste0(
+  "El modelo estimó que, por cada centímetro adicional de circunferencia abdominal, la glucosa en ayunas ",
+  ifelse(beta > 0, "aumenta", "disminuye"), " en promedio ", abs(round(beta, 2)),
+  " mg/dL (β = ", round(beta, 2), "; IC 95%: ", round(ic[1], 2), " a ", round(ic[2], 2), "; ", p_txt(p_beta), "). ",
+  "El coeficiente de correlación de Pearson fue r = ", round(r_p, 2),
+  " y el coeficiente de determinación R² = ", round(r2, 3), ", es decir, la circunferencia abdominal explica el ",
+  round(r2 * 100, 1), "% de la variación de la glucosa. ",
+  "Respecto a los supuestos, la normalidad de los residuos (Shapiro-Wilk, ", p_txt(shapiro_lm$p.value),
+  ") y la homocedasticidad (Breusch-Pagan, ", p_txt(bp_p), ") ",
+  ifelse(supuestos_ok, "se cumplieron, por lo que el modelo es adecuado. ",
+         "no se cumplieron del todo, por lo que las conclusiones deben tomarse con cautela. "),
+  ifelse(sig,
+    "Como p es menor que 0.05, se rechaza la hipótesis nula: la circunferencia abdominal permite predecir de forma estadísticamente significativa la glucosa en ayunas. Desde el punto de vista biológico, una mayor circunferencia abdominal refleja mayor grasa visceral, que se asocia con resistencia a la insulina y con mayores niveles de glucosa en ayunas. No obstante, como el R² es limitado, existen otros factores que también influyen en la glucosa, y al tratarse de un estudio transversal con datos simulados no se puede establecer causalidad.",
+    "Como p es mayor o igual que 0.05, no se rechaza la hipótesis nula: no hay evidencia suficiente de que la circunferencia abdominal permita predecir la glucosa en ayunas en esta muestra, lo que debe interpretarse considerando el tamaño de la muestra y que los datos son simulados.")
+))
+```
+
+## 9. Resumen de resultados
+
+```{r}
+fmt_p <- function(p) ifelse(p < 0.001, "< 0.001", format(round(p, 3), nsmall = 3))
+
+p_chi <- chi$p.value
+p_aov <- tabla_aov$`Pr(>F)`[1]
+p_lm <- summary(modelo_lm)$coefficients[2, 4]
+r2 <- summary(modelo_lm)$r.squared
+
+resumen <- data.frame(
+  Pregunta = c("a) Actividad física y calidad del sueño",
+               "b) Glucosa según actividad física",
+               "c) Circunferencia abdominal y glucosa"),
+  Método = c("Chi-cuadrado de independencia", "ANOVA de un factor", "Regresión lineal simple"),
+  Estadístico = c(paste0("χ² = ", round(chi$statistic, 2)),
+                  paste0("F = ", round(tabla_aov$`F value`[1], 2)),
+                  paste0("β = ", round(coef(modelo_lm)[2], 2))),
+  `Valor de p` = c(fmt_p(p_chi), fmt_p(p_aov), fmt_p(p_lm)),
+  `Tamaño del efecto` = c(paste0("V de Cramér = ", round(V, 2)),
+                          paste0("η² = ", round(eta2, 3)),
+                          paste0("R² = ", round(r2, 3))),
+  Decisión = ifelse(c(p_chi, p_aov, p_lm) < 0.05, "Se rechaza H₀", "No se rechaza H₀"),
+  check.names = FALSE
+)
+
+knitr::kable(resumen, align = "llcccc")
+```
+
+## 10. Interpretación integrada y conclusiones
+
+```{r}
+#| results: asis
+#| echo: false
+n_sig <- sum(c(p_chi, p_aov, p_lm) < 0.05)
+
+cat(paste0(
+  "**Pregunta a.** ",
+  ifelse(p_chi < 0.05,
+    paste0("Se encontró una asociación estadísticamente significativa entre el nivel de actividad física y la calidad del sueño (", fmt_p(p_chi), "; V de Cramér = ", round(V, 2), "). "),
+    paste0("No se encontró una asociación estadísticamente significativa entre el nivel de actividad física y la calidad del sueño (p = ", fmt_p(p_chi), "). ")),
+  "\n\n**Pregunta b.** ",
+  ifelse(p_aov < 0.05,
+    paste0("Existen diferencias estadísticamente significativas en la glucosa en ayunas según el nivel de actividad física (", fmt_p(p_aov), "; η² = ", round(eta2, 3), "). "),
+    paste0("No se encontraron diferencias estadísticamente significativas en la glucosa en ayunas según el nivel de actividad física (p = ", fmt_p(p_aov), "; η² = ", round(eta2, 3), "). ")),
+  "\n\n**Pregunta c.** ",
+  ifelse(p_lm < 0.05,
+    paste0("La circunferencia abdominal permitió predecir de forma estadísticamente significativa la glucosa en ayunas (", fmt_p(p_lm), "), pues cada centímetro adicional se asoció con un ", ifelse(coef(modelo_lm)[2] > 0, "aumento", "descenso"), " de ", abs(round(coef(modelo_lm)[2], 2)), " mg/dL; el modelo explicó el ", round(r2 * 100, 1), "% de la variación de la glucosa. "),
+    paste0("La circunferencia abdominal no permitió predecir de forma estadísticamente significativa la glucosa en ayunas (p = ", fmt_p(p_lm), "). ")),
+  "\n\n**Conclusión general.** De las tres preguntas planteadas, ", n_sig,
+  ifelse(n_sig == 1, " mostró un resultado estadísticamente significativo", " mostraron resultados estadísticamente significativos"),
+  " al nivel de α = 0.05. Estos hallazgos sugieren relaciones entre el estilo de vida (actividad física y sueño) y el estado metabólico (glucosa y adiposidad abdominal), en línea con lo descrito en la fisiología del ejercicio y del metabolismo de la glucosa."
+))
+```
+
+**Limitaciones.** Los datos son simulados con fines docentes y el diseño es transversal, por lo que los resultados describen asociaciones y no permiten establecer causalidad. La muestra es pequeña (90 participantes, 30 por nivel de actividad física), y la actividad física y la calidad del sueño son variables autoinformadas, lo que puede introducir sesgo de medición. Además, no se ajustó por posibles variables de confusión como la edad y el sexo.
+
+**Recomendaciones.** Se sugiere replicar el análisis con datos reales y una muestra mayor, medir la actividad física y el sueño con instrumentos objetivos (acelerómetros, cuestionarios validados) y ajustar los modelos por edad y sexo mediante una regresión múltiple.
+
